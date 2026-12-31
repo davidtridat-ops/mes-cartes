@@ -29,6 +29,7 @@ function clean(c) {
     note: typeof c.note === 'string' ? c.note.slice(0, 200) : '',
     // Les cartes créées avant les catégories vont dans Fidélité.
     category: Object.hasOwn(CATEGORIES, c.category) ? c.category : 'fidelite',
+    order: Number.isInteger(c.order) && c.order >= 0 ? c.order : null, // place choisie à la main dans la catégorie
     ticket: show ? cleanTicket(c.ticket) : null,
     photo: show && typeof c.photo === 'string' && c.photo.length < 400000 && /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(c.photo) ? c.photo : '',
     places: (Array.isArray(c.places) ? c.places : []).filter(p => p && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && typeof p.lat === 'number' && typeof p.lng === 'number').slice(0, 20).map(p => ({ lat: p.lat, lng: p.lng }))
@@ -96,7 +97,7 @@ function fillLogo(el, name, logo) {
   else el.textContent = ([...name.trim()][0] || '?').toUpperCase();
 }
 const fold = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-let tab = '';
+let tab = '', drag = null;
 for (const [v, t] of [['', 'Toutes'], ...Object.entries(CATEGORIES)]) {
   const b = document.createElement('button'); b.textContent = t; b.dataset.tab = v;
   b.onclick = () => { tab = v; render(); }; $('tabs').append(b);
@@ -108,23 +109,41 @@ function byDate(a, b) {
   const rank = c => !c.ticket?.date ? 1 : c.ticket.date >= today ? 0 : 2, when = c => (c.ticket?.date || '') + (c.ticket?.time || '');
   return rank(a) - rank(b) || (rank(a) === 2 ? when(b).localeCompare(when(a)) : when(a).localeCompare(when(b)));
 }
+// L'ordre choisi à la main passe avant l'ordre automatique ; les nouvelles cartes viennent à la suite.
+function compare(a, b) {
+  if (a.category === b.category && a.order !== b.order) return a.order === null ? 1 : b.order === null ? -1 : a.order - b.order;
+  return (a.category === 'spectacle' && b.category === 'spectacle' && byDate(a, b)) || a.name.localeCompare(b.name, 'fr');
+}
 function day(date) {
   const [y, m, d] = date.split('-').map(Number), x = new Date(y, m - 1, d);
   return x.toLocaleDateString('fr', { day: 'numeric', month: 'short', ...(y !== new Date().getFullYear() && { year: 'numeric' }) });
 }
 function render() {
+  if (drag) return; // la liste est redessinée à la fin du déplacement
   const q = fold($('search').value.trim());
   const near = tab || q ? [] : nearby();
-  const shown = cards.filter(c => (!tab || c.category === tab) && !near.includes(c) && fold(c.name + ' ' + c.note).includes(q)).sort((a, b) => (tab === 'spectacle' && byDate(a, b)) || a.name.localeCompare(b.name, 'fr'));
-  $('list').replaceChildren(...shown.map(item));
+  const shown = cards.filter(c => (!tab || c.category === tab) && !near.includes(c) && fold(c.name + ' ' + c.note).includes(q)).sort(compare);
+  // Dans Toutes, une section par catégorie, dans l'ordre des onglets.
+  const row = q ? item : movable;
+  $('list').replaceChildren(...(tab ? shown.map(row) : Object.keys(CATEGORIES).flatMap(k => {
+    const group = shown.filter(c => c.category === k);
+    return group.length ? [heading(CATEGORIES[k]), ...group.map(row)] : [];
+  })));
   $('nearList').replaceChildren(...near.map(item));
-  $('near').hidden = !near.length; $('near').lastElementChild.hidden = !shown.length;
+  const custom = cards.some(c => c.order !== null);
+  $('autoOrder').hidden = !custom || !!q;
+  $('moveHint').hidden = custom || !!q || !Object.keys(CATEGORIES).some(k => shown.filter(c => c.category === k).length > 1);
+  $('near').hidden = !near.length;
   $('tabs').hidden = !cards.length;
   for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.tab === tab);
   $('empty').hidden = cards.length > 0;
   $('search').hidden = cards.length < 5 && !q;
   $('noResult').hidden = !cards.length || shown.length + near.length > 0;
   $('noResult').textContent = q ? 'Aucune carte ne correspond à cette recherche.' : 'Aucune carte dans cette catégorie.';
+}
+function heading(text) {
+  const li = document.createElement('li'), h = document.createElement('h2');
+  li.className = 'group'; h.textContent = text; li.append(h); return li;
 }
 function item(c) {
   const li = document.createElement('li'), b = document.createElement('button'), l = document.createElement('span'), n = document.createElement('span');
@@ -135,6 +154,61 @@ function item(c) {
   b.append(l, n); b.onclick = () => show(c); li.append(b); return li;
 }
 $('search').oninput = render;
+
+/* ---------- Déplacement par appui long ---------- */
+function movable(c) {
+  const li = item(c); li.dataset.id = c.id;
+  let timer = null, x0 = 0, y0 = 0;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  li.addEventListener('touchstart', e => {
+    stop();
+    if (drag) return;
+    if (e.touches.length > 1) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    timer = setTimeout(() => { timer = null; lift(li, c, y0); }, 450);
+  }, { passive: true });
+  li.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    if (drag?.li === li) { e.preventDefault(); drag.y = t.clientY; follow(); }
+    else if (Math.hypot(t.clientX - x0, t.clientY - y0) > 10) stop(); // c'est un défilement
+  }, { passive: false });
+  li.addEventListener('touchend', e => { stop(); if (drag?.li === li) { e.preventDefault(); drop(true); } });
+  li.addEventListener('touchcancel', () => { stop(); if (drag?.li === li) drop(false); });
+  li.addEventListener('contextmenu', e => e.preventDefault());
+  return li;
+}
+function lift(li, c, y) {
+  if (!li.isConnected || document.querySelector('dialog[open]')) return;
+  drag = { li, category: c.category, y, from: y, grab: y - li.getBoundingClientRect().top };
+  li.classList.add('drag');
+  const tick = () => {
+    if (drag?.li !== li) return;
+    // Près du haut ou du bas de l'écran, la liste défile toute seule.
+    const { y, from } = drag, step = y < 130 && y < from - 10 ? -7 : y > innerHeight - 130 && y > from + 10 ? 7 : 0;
+    if (step) { scrollBy(0, step); follow(); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function follow() {
+  const { li, y, grab } = drag, top = y - grab;
+  li.style.transform = '';
+  const h = li.offsetHeight, mid = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+  // On déplace les voisines, jamais la carte tenue : iOS perdrait le doigt.
+  for (let p; (p = li.previousElementSibling)?.dataset.id && top < mid(p);) li.after(p);
+  for (let n; (n = li.nextElementSibling)?.dataset.id && top + h > mid(n);) li.before(n);
+  li.style.transform = `translateY(${top - li.getBoundingClientRect().top}px) scale(1.03)`;
+}
+function drop(keep) {
+  const { category } = drag, all = cards.filter(c => c.category === category).sort(compare);
+  const ids = [...$('list').querySelectorAll('[data-id]')].map(l => l.dataset.id).filter(id => all.some(c => c.id === id));
+  drag = null;
+  // Les cartes « À proximité » ne sont pas dans la liste : elles gardent leur place.
+  const shown = new Set(ids), moved = all.map(c => shown.has(c.id) ? ids.shift() : c.id);
+  const changed = moved.some((id, i) => id !== all[i].id);
+  if (!keep || !changed || !save(cards.map(c => c.category === category ? { ...c, order: moved.indexOf(c.id) } : c))) render();
+}
+$('autoOrder').onclick = () => save(cards.map(c => ({ ...c, order: null })));
 
 /* ---------- Lieux ---------- */
 let here = null;
@@ -278,6 +352,7 @@ $('form').querySelector('form').onsubmit = async e => {
   try { if (code) await codeImage(code, format); } catch { return fail('Ce numéro ne correspond pas au type de code choisi.', $('fFormat')); }
   if (!$('form').open) return;
   const card = { id: editing?.id || newId(), name, code, format, color, logo, note: $('fNote').value.trim(), category, places,
+    order: editing?.category === category ? editing.order : null,
     ticket: isTicket ? cleanTicket(Object.fromEntries(Object.keys(TICKET).map(k => [k, field(k).value]))) : null, photo: isTicket ? photo : '' };
   if (!save([...cards.filter(c => c.id !== card.id), card])) return fail("La carte n'a pas pu être enregistrée : l'espace de stockage est plein ou bloqué.");
   navigator.storage?.persist?.().catch(() => {});

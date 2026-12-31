@@ -23,8 +23,10 @@
   <input id="search" type="search" placeholder="Rechercher une carte" aria-label="Rechercher une carte" hidden>
   <p id="install" class="hint" hidden>Pour installer l'app : touchez Partager, puis « Sur l'écran d'accueil ». Faites-le avant d'ajouter vos cartes, car l'app installée ne reprend pas celles créées dans Safari.</p>
   <div id="tabs" role="group" aria-label="Catégorie" hidden></div>
-  <section id="near" aria-labelledby="nearTitle" hidden><h2 id="nearTitle">À proximité</h2><ul id="nearList" class="list"></ul><h2>Autres cartes</h2></section>
+  <section id="near" aria-labelledby="nearTitle" hidden><h2 id="nearTitle">À proximité</h2><ul id="nearList" class="list"></ul></section>
   <ul id="list" class="list"></ul>
+  <p id="moveHint" class="hint" hidden>Pour changer l'ordre, maintenez le doigt sur une carte, puis faites-la glisser.</p>
+  <button id="autoOrder" class="quiet" hidden>Revenir à l'ordre automatique</button>
   <div id="empty" hidden>
     <h2>Aucune carte pour l'instant</h2>
     <p>Scannez le code d'une carte de fidélité, ou saisissez son numéro.</p>
@@ -89,7 +91,7 @@
   <button id="import" class="secondary">Importer une sauvegarde</button>
   <input type="file" id="importFile" accept=".json,application/json" hidden>
   <p id="menuMsg" role="status"></p>
-  <p class="hint">Version 4</p>
+  <p class="hint">Version 5</p>
 </dialog>
 <script src="vendor/zxing.js"></script>
 <script src="app.js"></script>
