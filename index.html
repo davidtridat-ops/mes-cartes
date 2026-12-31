@@ -28,8 +28,8 @@
   <p id="moveHint" class="hint" hidden>Pour changer l'ordre, maintenez le doigt sur une carte, puis faites-la glisser.</p>
   <button id="autoOrder" class="quiet" hidden>Revenir à l'ordre automatique</button>
   <div id="empty" hidden>
-    <h2>Aucune carte pour l'instant</h2>
-    <p>Scannez le code d'une carte de fidélité, ou saisissez son numéro.</p>
+    <h2 id="emptyTitle"></h2>
+    <p id="emptyText"></p>
   </div>
   <p id="noResult" class="hint" hidden></p>
 </main>
@@ -38,28 +38,38 @@
 <dialog id="view" aria-labelledby="viewName">
   <div class="bar"><button data-close class="quiet">Fermer</button><button id="edit" class="quiet">Modifier</button></div>
   <div id="viewCard">
-    <div class="top"><span id="viewLogo"></span><h2 id="viewName"></h2><p id="viewDate"></p></div>
+    <div class="top"><span id="viewLogo"></span><div><h2 id="viewName"></h2><p id="viewJob"></p></div><p id="viewDate"></p></div>
     <div id="codeBox"><div id="code"></div><p id="number"></p></div>
     <dl id="seats"></dl>
     <p id="viewVenue"></p>
+    <div id="viewContact"></div>
     <p id="viewNote"></p>
   </div>
   <button id="savePlace" class="secondary">Enregistrer ce lieu</button>
   <p id="placeMsg" class="hint" role="status"></p>
-  <p class="hint">Si le code est difficile à lire en caisse, augmentez la luminosité de l'écran.</p>
+  <p id="viewHint" class="hint"></p>
 </dialog>
 
 <dialog id="form" aria-labelledby="formTitle">
   <form novalidate>
     <div class="bar"><button type="button" data-close class="quiet">Annuler</button><h2 id="formTitle"></h2><button class="quiet strong">Enregistrer</button></div>
-    <div class="row"><button type="button" id="scan" class="secondary">Scanner le code</button><button type="button" id="photo" class="secondary">Lire une photo</button></div>
+    <div class="row std"><button type="button" id="scan" class="secondary">Scanner le code</button><button type="button" id="photo" class="secondary">Lire une photo</button></div>
     <input type="file" id="photoFile" accept="image/*" hidden>
-    <label><span id="nameLabel"></span><input id="fName" maxlength="60" autocomplete="off"></label>
-    <label>Catégorie<select id="fCategory"></select></label>
-    <label>Numéro ou contenu du code<input id="fCode" maxlength="1500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-    <label>Type de code<select id="fFormat"></select></label>
+    <label class="std"><span id="nameLabel"></span><input id="fName" maxlength="60" autocomplete="off"></label>
+    <label class="std">Catégorie<select id="fCategory"></select></label>
+    <label class="std">Numéro ou contenu du code<input id="fCode" maxlength="1500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <label class="std">Type de code<select id="fFormat"></select></label>
+    <div class="vis">
+      <div class="cols"><label>Prénom<input id="cFirst" maxlength="40" autocomplete="given-name"></label><label>Nom<input id="cLast" maxlength="40" autocomplete="family-name"></label></div>
+      <label>Profession<input id="cJob" maxlength="60" autocomplete="organization-title"></label>
+      <label>Entreprise<input id="cCompany" maxlength="60" autocomplete="organization"></label>
+      <label>Adresse<input id="cAddress" maxlength="150" autocomplete="street-address"></label>
+      <label>Téléphone<input id="cPhone" type="tel" maxlength="30" autocomplete="tel"></label>
+      <label>Mail<input id="cEmail" type="email" maxlength="80" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <div class="field">Photo<div class="row"><span id="facePreview"></span><button type="button" id="face" class="secondary">Choisir une photo</button><button type="button" id="faceDel" class="quiet">Retirer</button></div></div>
+    </div>
     <div id="preview"></div>
-    <fieldset id="ticket"><legend>Billet (facultatif)</legend>
+    <fieldset id="ticket" class="std"><legend>Billet (facultatif)</legend>
       <div class="cols"><label>Date<input id="tDate" type="date"></label><label>Heure<input id="tTime" type="time"></label></div>
       <label>Type d'admission<input id="tAdmission" maxlength="40" autocomplete="off"></label>
       <div class="cols"><label>Section<input id="tSection" maxlength="10" autocomplete="off"></label><label>Rangée<input id="tRow" maxlength="10" autocomplete="off"></label><label>Siège<input id="tSeat" maxlength="10" autocomplete="off"></label></div>
@@ -68,9 +78,9 @@
       <input type="file" id="bgFile" accept="image/*" hidden>
     </fieldset>
     <fieldset><legend>Couleur</legend><div id="colors"></div></fieldset>
-    <div class="field">Logo<div class="row"><span id="logoPreview"></span><button type="button" id="logo" class="secondary">Choisir une image</button><button type="button" id="logoDel" class="quiet">Retirer</button></div></div>
+    <div class="field std">Logo<div class="row"><span id="logoPreview"></span><button type="button" id="logo" class="secondary">Choisir une image</button><button type="button" id="logoDel" class="quiet">Retirer</button></div></div>
     <input type="file" id="logoFile" accept="image/*" hidden>
-    <label>Note (facultatif)<input id="fNote" maxlength="200" autocomplete="off"></label>
+    <label class="std">Note (facultatif)<input id="fNote" maxlength="200" autocomplete="off"></label>
     <div id="placesRow" class="row"><span id="placesCount"></span><button type="button" id="placesDel" class="quiet">Effacer les lieux</button></div>
     <p id="formError" class="error" role="alert"></p>
     <button type="button" id="del" class="danger">Supprimer la carte</button>
@@ -91,7 +101,7 @@
   <button id="import" class="secondary">Importer une sauvegarde</button>
   <input type="file" id="importFile" accept=".json,application/json" hidden>
   <p id="menuMsg" role="status"></p>
-  <p class="hint">Version 5</p>
+  <p class="hint">Version 6</p>
 </dialog>
 <script src="vendor/zxing.js"></script>
 <script src="app.js"></script>

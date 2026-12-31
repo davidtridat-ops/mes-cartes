@@ -3,7 +3,9 @@ const $ = id => document.getElementById(id);
 const KEY = 'mes-cartes-v1';
 const COLORS = ['#1f5b43', '#174a7c', '#a92e22', '#d9791a', '#f2c230', '#6b3a78', '#c94f7c', '#23282b'];
 const FORMATS = { auto: 'Automatique', EAN13: 'EAN-13', EAN8: 'EAN-8', UPCA: 'UPC-A', Code128: 'Code 128', Code39: 'Code 39', ITF: 'ITF (2 parmi 5)', Codabar: 'Codabar', QRCode: 'QR code', DataMatrix: 'Data Matrix', Aztec: 'Aztec', PDF417: 'PDF417' };
-const CATEGORIES = { fidelite: 'Fidélité', membre: 'Membre', spectacle: 'Spectacle' };
+const CATEGORIES = { fidelite: 'Fidélité', membre: 'Membre', spectacle: 'Spectacle', visite: 'Visite' };
+const CONTACT = { first: 40, last: 40, job: 60, company: 60, address: 150, phone: 30, email: 80 }; // longueurs maximales
+const contactField = k => $('c' + k[0].toUpperCase() + k.slice(1));
 const TICKET = { date: 10, time: 5, admission: 40, section: 10, row: 10, seat: 10, venue: 80 }; // longueurs maximales
 const field = k => $('t' + k[0].toUpperCase() + k.slice(1));
 const NEAR = 200; // mètres
@@ -15,10 +17,16 @@ ZXingWASM.prepareZXingModule({ overrides: { locateFile: (p, prefix) => p.endsWit
 let cards = [];
 let readFailed = false;
 try { cards = (JSON.parse(localStorage.getItem(KEY)) || []).map(clean).filter(Boolean); }
-catch { readFailed = true; }
+catch {
+  readFailed = true;
+  // Copie de secours, pour que le prochain enregistrement n'écrase pas des cartes illisibles.
+  try { if (!localStorage.getItem(KEY + '-secours')) localStorage.setItem(KEY + '-secours', localStorage.getItem(KEY)); } catch { /* espace plein */ }
+}
 
 function clean(c) {
-  if (!c || typeof c.name !== 'string' || typeof c.code !== 'string' || !c.name.trim() || (!c.code && c.category !== 'spectacle')) return null;
+  const visit = c?.category === 'visite', contact = visit ? cleanContact(c.contact) : null;
+  if (visit) c = { ...c, name: fullName(contact), code: '' };
+  if (!c || typeof c.name !== 'string' || typeof c.code !== 'string' || !c.name.trim() || (!c.code && c.category !== 'spectacle' && !visit)) return null;
   const show = c.category === 'spectacle';
   return {
     id: typeof c.id === 'string' && c.id ? c.id : newId(),
@@ -31,9 +39,21 @@ function clean(c) {
     category: Object.hasOwn(CATEGORIES, c.category) ? c.category : 'fidelite',
     order: Number.isInteger(c.order) && c.order >= 0 ? c.order : null, // place choisie à la main dans la catégorie
     ticket: show ? cleanTicket(c.ticket) : null,
-    photo: show && typeof c.photo === 'string' && c.photo.length < 400000 && /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(c.photo) ? c.photo : '',
+    contact,
+    photo: (show || visit) && typeof c.photo === 'string' && c.photo.length < 400000 && /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(c.photo) ? c.photo : '',
     places: (Array.isArray(c.places) ? c.places : []).filter(p => p && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && typeof p.lat === 'number' && typeof p.lng === 'number').slice(0, 20).map(p => ({ lat: p.lat, lng: p.lng }))
   };
+}
+function fullName(c) { return [c.first, c.last].filter(Boolean).join(' '); }
+function cleanContact(t) {
+  return Object.fromEntries(Object.entries(CONTACT).map(([k, n]) => [k, typeof t?.[k] === 'string' ? t[k].replace(/\s+/g, ' ').trim().slice(0, n) : '']));
+}
+// Fiche contact standard (vCard 3.0).
+function vcard(c) {
+  const e = s => s.replace(/[\\;,]/g, '\\$&');
+  return ['BEGIN:VCARD', 'VERSION:3.0', `N:${e(c.last)};${e(c.first)};;;`, 'FN:' + e(fullName(c)),
+    c.company && 'ORG:' + e(c.company), c.job && 'TITLE:' + e(c.job), c.phone && 'TEL;TYPE=CELL:' + e(c.phone),
+    c.email && 'EMAIL:' + e(c.email), c.address && `ADR;TYPE=WORK:;;${e(c.address)};;;;`, 'END:VCARD', ''].filter((l, i, a) => l || i === a.length - 1).join('\r\n');
 }
 function cleanTicket(t) {
   const o = Object.fromEntries(Object.entries(TICKET).map(([k, n]) => [k, typeof t?.[k] === 'string' ? t[k].trim().slice(0, n) : '']));
@@ -66,9 +86,10 @@ function fits(code, format) {
   if (len) return /^\d+$/.test(code) && code.length === len && checksumOk(code);
   return format !== 'ITF' || (/^\d+$/.test(code) && code.length % 2 === 0);
 }
-async function codeImage(code, format) {
+const UTF8 = 'eci=UTF-8'; // sans cette option, les accents des contacts seraient mal lus
+async function codeImage(code, format, options = '') {
   if (!fits(code, format)) throw new Error('code invalide');
-  const r = await ZXingWASM.writeBarcode(code, { format, scale: 4 });
+  const r = await ZXingWASM.writeBarcode(code, { format, scale: 4, options });
   if (r.error || !r.svg) throw new Error(r.error || 'code invalide');
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.svg);
@@ -91,8 +112,8 @@ function ink(hex) {
   const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
   return .2126 * r + .7152 * g + .0722 * b > .2 ? '#111' : '#fff';
 }
-function fillLogo(el, name, logo) {
-  el.className = 'logo'; el.setAttribute('aria-hidden', 'true');
+function fillLogo(el, name, logo, face) {
+  el.className = 'logo' + (face ? ' face' : ''); el.setAttribute('aria-hidden', 'true');
   if (logo) { const i = new Image(); i.src = logo; i.alt = ''; el.replaceChildren(i); }
   else el.textContent = ([...name.trim()][0] || '?').toUpperCase();
 }
@@ -101,7 +122,7 @@ let tab = '', drag = null;
 for (const [v, t] of [['', 'Toutes'], ...Object.entries(CATEGORIES)]) {
   const b = document.createElement('button'); b.textContent = t; b.dataset.tab = v;
   b.onclick = () => { tab = v; render(); }; $('tabs').append(b);
-  if (v) $('fCategory').add(new Option(t, v));
+  if (v && v !== 'visite') $('fCategory').add(new Option(t, v));
 }
 // Prochains spectacles d'abord, puis ceux sans date, puis les passés.
 function byDate(a, b) {
@@ -121,8 +142,10 @@ function day(date) {
 function render() {
   if (drag) return; // la liste est redessinée à la fin du déplacement
   const q = fold($('search').value.trim());
+  // Les cartes de visite ne se mélangent jamais aux autres.
+  const visit = tab === 'visite', scope = cards.filter(c => (c.category === 'visite') === visit);
   const near = tab || q ? [] : nearby();
-  const shown = cards.filter(c => (!tab || c.category === tab) && !near.includes(c) && fold(c.name + ' ' + c.note).includes(q)).sort(compare);
+  const shown = scope.filter(c => (!tab || c.category === tab) && !near.includes(c) && fold([c.name, c.note, ...Object.values(c.contact || {})].join(' ')).includes(q)).sort(compare);
   // Dans Toutes, une section par catégorie, dans l'ordre des onglets.
   const row = q ? item : movable;
   $('list').replaceChildren(...(tab ? shown.map(row) : Object.keys(CATEGORIES).flatMap(k => {
@@ -130,15 +153,18 @@ function render() {
     return group.length ? [heading(CATEGORIES[k]), ...group.map(row)] : [];
   })));
   $('nearList').replaceChildren(...near.map(item));
-  const custom = cards.some(c => c.order !== null);
+  const custom = scope.some(c => c.order !== null);
   $('autoOrder').hidden = !custom || !!q;
   $('moveHint').hidden = custom || !!q || !Object.keys(CATEGORIES).some(k => shown.filter(c => c.category === k).length > 1);
   $('near').hidden = !near.length;
-  $('tabs').hidden = !cards.length;
+  $('tabs').hidden = false;
+  $('add').textContent = visit ? 'Ajouter une carte de visite' : 'Ajouter une carte';
+  $('emptyTitle').textContent = visit ? 'Aucune carte de visite' : "Aucune carte pour l'instant";
+  $('emptyText').textContent = visit ? 'Créez votre carte : son QR code permettra de vous ajouter aux contacts.' : "Scannez le code d'une carte de fidélité, ou saisissez son numéro.";
   for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.tab === tab);
-  $('empty').hidden = cards.length > 0;
-  $('search').hidden = cards.length < 5 && !q;
-  $('noResult').hidden = !cards.length || shown.length + near.length > 0;
+  $('empty').hidden = scope.length > 0;
+  $('search').hidden = scope.length < 5 && !q;
+  $('noResult').hidden = !scope.length || shown.length + near.length > 0;
   $('noResult').textContent = q ? 'Aucune carte ne correspond à cette recherche.' : 'Aucune carte dans cette catégorie.';
 }
 function heading(text) {
@@ -148,8 +174,8 @@ function heading(text) {
 function item(c) {
   const li = document.createElement('li'), b = document.createElement('button'), l = document.createElement('span'), n = document.createElement('span');
   b.className = 'card'; b.style.background = c.color; b.style.color = ink(c.color);
-  fillLogo(l, c.name, c.logo); n.textContent = c.name;
-  const info = c.ticket && [c.ticket.date && day(c.ticket.date), c.ticket.time, c.ticket.venue].filter(Boolean).join(' · ');
+  fillLogo(l, c.name, c.contact ? c.photo : c.logo, !!c.contact); n.textContent = c.name;
+  const info = c.contact ? [c.contact.job, c.contact.company].filter(Boolean).join(' · ') : c.ticket && [c.ticket.date && day(c.ticket.date), c.ticket.time, c.ticket.venue].filter(Boolean).join(' · ');
   if (info) n.append(Object.assign(document.createElement('small'), { textContent: info }));
   b.append(l, n); b.onclick = () => show(c); li.append(b); return li;
 }
@@ -208,7 +234,7 @@ function drop(keep) {
   const changed = moved.some((id, i) => id !== all[i].id);
   if (!keep || !changed || !save(cards.map(c => c.category === category ? { ...c, order: moved.indexOf(c.id) } : c))) render();
 }
-$('autoOrder').onclick = () => save(cards.map(c => ({ ...c, order: null })));
+$('autoOrder').onclick = () => save(cards.map(c => (c.category === 'visite') === (tab === 'visite') ? { ...c, order: null } : c));
 
 /* ---------- Lieux ---------- */
 let here = null;
@@ -253,10 +279,10 @@ let current = null, lock = null;
 async function keepAwake() { try { lock = await navigator.wakeLock.request('screen'); if (!$('view').open) lock.release(); } catch { /* non disponible */ } }
 async function show(c) {
   current = c;
-  const v = $('viewCard'), t = c.ticket;
-  v.className = (t ? 'ticket' : '') + (c.photo ? ' photo' : '');
-  v.style.background = c.photo ? `linear-gradient(#0009,#0003 30%,#0003 55%,#000b),url("${c.photo}")` : c.color;
-  v.style.color = c.photo ? '#fff' : ink(c.color);
+  const v = $('viewCard'), t = c.ticket, p = c.contact, bg = t && c.photo;
+  v.className = (t ? 'ticket' : p ? 'visit' : '') + (bg ? ' photo' : '');
+  v.style.background = bg ? `linear-gradient(#0009,#0003 30%,#0003 55%,#000b),url("${c.photo}")` : c.color;
+  v.style.color = bg ? '#fff' : ink(c.color);
   $('viewDate').textContent = t ? [t.date && day(t.date), t.time].filter(Boolean).join('\n') : '';
   $('viewVenue').textContent = t?.venue || '';
   $('seats').replaceChildren(...(t ? [['Admission', t.admission], ['Section', t.section], ['Rangée', t.row], ['Siège', t.seat]] : []).filter(x => x[1]).map(([k, val]) => {
@@ -264,14 +290,20 @@ async function show(c) {
     if (k === 'Admission') d.className = 'wide';
     dt.textContent = k; dd.textContent = val; d.append(dt, dd); return d;
   }));
-  $('codeBox').hidden = !c.code;
+  $('viewJob').textContent = p ? [p.job, p.company].filter(Boolean).join('\n') : '';
+  $('viewContact').replaceChildren(...(p ? [[p.phone, 'tel:' + p.phone.replace(/[^\d+*#]/g, '')], [p.email, 'mailto:' + encodeURIComponent(p.email).replace('%40', '@')], [p.address]] : []).filter(x => x[0]).map(([text, href]) => {
+    const el = document.createElement(href ? 'a' : 'p'); el.textContent = text; if (href) el.href = href; return el;
+  }));
+  $('savePlace').hidden = !!p; $('number').hidden = !!p;
+  $('viewHint').textContent = p ? "Faites scanner ce code avec l'appareil photo d'un téléphone pour ajouter le contact." : "Si le code est difficile à lire en caisse, augmentez la luminosité de l'écran.";
+  $('codeBox').hidden = !c.code && !p;
   $('viewName').textContent = c.name; $('number').textContent = c.code; $('viewNote').textContent = c.note; $('placeMsg').textContent = '';
-  fillLogo($('viewLogo'), c.name, c.logo); $('code').replaceChildren();
+  fillLogo($('viewLogo'), c.name, p ? c.photo : c.logo, !!p); $('code').replaceChildren();
   if (!$('view').open) $('view').showModal();
   keepAwake();
-  if (!c.code) return;
-  try { const img = await codeImage(c.code, c.format); if (current === c) $('code').replaceChildren(img); }
-  catch { if (current === c) $('code').textContent = 'Le code ne peut pas être affiché. Donnez ce numéro en caisse :'; }
+  if (!c.code && !p) return;
+  try { const img = await (p ? codeImage(vcard(p), 'QRCode', UTF8) : codeImage(c.code, c.format)); if (current === c) $('code').replaceChildren(img); }
+  catch { if (current === c) $('code').textContent = p ? 'Le QR code ne peut pas être affiché.' : 'Le code ne peut pas être affiché. Donnez ce numéro en caisse :'; }
 }
 $('view').addEventListener('close', () => { if ($('view').open) return; current = null; lock?.release(); lock = null; });
 document.addEventListener('visibilitychange', () => {
@@ -281,7 +313,7 @@ document.addEventListener('visibilitychange', () => {
 $('edit').onclick = () => { const c = current; $('view').close(); openForm(c); };
 
 /* ---------- Formulaire ---------- */
-let editing = null, places = [], photo = '', color = COLORS[0], logo = '', previewRun = 0;
+let editing = null, visitForm = false, places = [], photo = '', color = COLORS[0], logo = '', previewRun = 0;
 for (const [v, t] of Object.entries(FORMATS)) $('fFormat').add(new Option(t, v));
 const custom = Object.assign(document.createElement('input'), { type: 'color' });
 custom.setAttribute('aria-label', 'Autre couleur');
@@ -296,19 +328,24 @@ function setColor(c) {
   custom.setAttribute('aria-pressed', !COLORS.includes(c));
 }
 function setLogo(v) { logo = v; fillLogo($('logoPreview'), $('fName').value, v); $('logoDel').hidden = !v; }
-function setPhoto(v) { photo = v; $('photoPreview').style.backgroundImage = v ? `url("${v}")` : ''; $('bgDel').hidden = !v; }
+function setPhoto(v) {
+  photo = v;
+  for (const id of ['photoPreview', 'facePreview']) $(id).style.backgroundImage = v ? `url("${v}")` : '';
+  $('bgDel').hidden = $('faceDel').hidden = !v;
+}
 function showTicket() {
   const on = $('fCategory').value === 'spectacle';
   $('ticket').hidden = !on; $('nameLabel').textContent = on ? "Nom de l'évènement" : 'Nom du magasin';
 }
 $('fCategory').onchange = showTicket;
-$('bg').onclick = () => $('bgFile').click();
-$('bgDel').onclick = () => setPhoto('');
+$('bg').onclick = $('face').onclick = () => $('bgFile').click();
+$('bgDel').onclick = $('faceDel').onclick = () => setPhoto('');
 $('bgFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     // Réduite à 120 Ko environ, pour garder de la place aux autres cartes.
     let v;
+    if (visitForm) return setPhoto(square(await toCanvas(f, 1000)).toDataURL('image/jpeg', .8));
     for (const size of [1000, 700, 450]) {
       const c = await toCanvas(f, size);
       for (const q of [.8, .7, .6, .5]) { v = c.toDataURL('image/jpeg', q); if (v.length <= 160000) return setPhoto(v); }
@@ -323,33 +360,49 @@ function setPlaces(v) {
 $('placesDel').onclick = () => setPlaces([]);
 function resetDelete() { $('del').textContent = 'Supprimer la carte'; delete $('del').dataset.sure; }
 function openForm(c) {
-  editing = c; $('formTitle').textContent = c ? 'Modifier' : 'Nouvelle carte';
+  editing = c; visitForm = c ? c.category === 'visite' : tab === 'visite';
+  $('formTitle').textContent = c ? 'Modifier' : visitForm ? 'Nouvelle carte de visite' : 'Nouvelle carte';
+  $('form').querySelector('form').classList.toggle('visit', visitForm);
+  for (const k in CONTACT) contactField(k).value = c?.contact?.[k] || '';
   $('fName').value = c?.name || ''; $('fCode').value = c?.code || ''; $('fFormat').value = c?.format || 'auto'; $('fNote').value = c?.note || '';
   setColor(c?.color || COLORS[cards.length % COLORS.length]); setLogo(c?.logo || '');
-  $('fCategory').value = c?.category || tab || 'fidelite'; setPlaces(c?.places || []);
+  $('fCategory').value = visitForm ? 'fidelite' : c?.category || tab || 'fidelite'; setPlaces(c?.places || []);
   for (const k in TICKET) field(k).value = c?.ticket?.[k] || '';
   setPhoto(c?.photo || ''); showTicket();
   $('formError').textContent = ''; $('del').hidden = !c; resetDelete();
   $('form').showModal(); $('form').scrollTop = 0; preview();
 }
 const chosen = () => { const code = $('fCode').value.trim(); return { code, format: $('fFormat').value === 'auto' ? guess(code) : $('fFormat').value }; };
+const BAD_CODE = 'Ce numéro ne correspond pas au type de code choisi.';
+const typedContact = () => cleanContact(Object.fromEntries(Object.keys(CONTACT).map(k => [k, contactField(k).value])));
 async function preview() {
-  const run = ++previewRun, { code, format } = chosen();
+  const run = ++previewRun, p = visitForm && typedContact();
+  const { code, format } = p ? { code: fullName(p) && vcard(p), format: 'QRCode' } : chosen();
   if (!code) return $('preview').replaceChildren();
-  try { const img = await codeImage(code, format); if (run === previewRun) { $('preview').replaceChildren(img); $('formError').textContent = ''; } }
-  catch { if (run === previewRun) { $('preview').replaceChildren(); $('formError').textContent = 'Ce numéro ne correspond pas au type de code choisi.'; } }
+  try { const img = await codeImage(code, format, p ? UTF8 : ''); if (run === previewRun) { $('preview').replaceChildren(img); if ($('formError').textContent === BAD_CODE) $('formError').textContent = ''; } }
+  catch { if (run === previewRun) { $('preview').replaceChildren(); $('formError').textContent = p ? 'Le QR code ne peut pas être créé.' : BAD_CODE; } }
 }
 $('add').onclick = () => openForm(null);
 $('fCode').oninput = $('fFormat').onchange = preview;
+for (const k in CONTACT) contactField(k).oninput = preview;
 $('fName').oninput = () => { if (!logo) setLogo(''); };
 $('form').querySelector('form').onsubmit = async e => {
   e.preventDefault();
   const name = $('fName').value.trim(), { code, format } = chosen(), err = $('formError');
   const fail = (m, el) => { err.textContent = m; el?.focus(); err.scrollIntoView({ block: 'center' }); };
+  if (visitForm) {
+    const contact = typedContact(), id = editing?.id || newId();
+    if (!fullName(contact)) return fail('Indiquez au moins un prénom ou un nom.', $('cFirst'));
+    if (contact.email && !/^\S+@\S+\.\S+$/.test(contact.email)) return fail("L'adresse mail semble incomplète.", $('cEmail'));
+    const card = clean({ id, category: 'visite', contact, color, photo, order: editing ? editing.order : null });
+    if (!save([...cards.filter(c => c.id !== id), card])) return fail("La carte n'a pas pu être enregistrée : l'espace de stockage est plein ou bloqué.");
+    navigator.storage?.persist?.().catch(() => {});
+    $('form').close(); return show(card);
+  }
   const category = $('fCategory').value, isTicket = category === 'spectacle';
   if (!name) return fail(isTicket ? "Indiquez le nom de l'évènement." : 'Indiquez le nom du magasin.', $('fName'));
   if (!code && !isTicket) return fail('Scannez le code ou saisissez son numéro.', $('fCode'));
-  try { if (code) await codeImage(code, format); } catch { return fail('Ce numéro ne correspond pas au type de code choisi.', $('fFormat')); }
+  try { if (code) await codeImage(code, format); } catch { return fail(BAD_CODE, $('fFormat')); }
   if (!$('form').open) return;
   const card = { id: editing?.id || newId(), name, code, format, color, logo, note: $('fNote').value.trim(), category, places,
     order: editing?.category === category ? editing.order : null,
@@ -370,6 +423,12 @@ $('logoFile').onchange = async e => {
     const c = await toCanvas(f, 200); setLogo(c.toDataURL('image/png'));
   } catch { $('formError').textContent = "Cette image n'a pas pu être ouverte."; }
 };
+// Portrait carré, un peu décalé vers le haut pour garder le visage.
+function square(src) {
+  const n = Math.min(src.width, src.height), c = document.createElement('canvas'); c.width = c.height = Math.min(n, 360);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.width);
+  x.drawImage(src, (src.width - n) / 2, (src.height - n) * .25, n, n, 0, 0, c.width, c.width); return c;
+}
 async function toCanvas(file, max) {
   const url = URL.createObjectURL(file), img = new Image();
   try {
