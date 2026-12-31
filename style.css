@@ -83,4 +83,6 @@ fieldset{border:0;margin:0;padding:0}#colors{display:flex;flex-wrap:wrap;gap:8px
 #frame{position:absolute;left:8%;right:8%;top:30%;height:30%;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 100vmax #0007}
 #scanMsg{position:absolute;left:20px;right:20px;top:64%;text-align:center}
 #scanner button{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 28px);left:50%;transform:translateX(-50%);color:#fff;background:#222;border-color:#777}
+#lastExport{font-weight:600;margin-bottom:4px}
+#exportDue{border-left:4px solid #d9791a;padding-left:10px;margin-top:4px}
 #menu .secondary{width:100%;margin-top:10px;min-height:52px}

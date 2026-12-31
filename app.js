@@ -483,14 +483,37 @@ $('scan').onclick = async () => {
 $('scanner').addEventListener('close', () => { scanRun++; stream?.getTracks().forEach(t => t.stop()); stream = null; $('video').srcObject = null; });
 
 /* ---------- Sauvegarde ---------- */
-$('openMenu').onclick = () => { $('menuMsg').textContent = ''; $('export').disabled = !cards.length; $('menu').showModal(); };
+const EXPORTED = KEY + '-export'; // date et empreinte des cartes au dernier export
+// Empreinte du contenu des cartes. L'ordre d'affichage ne compte pas.
+function fingerprint() {
+  const text = JSON.stringify(cards.map(clean).filter(Boolean).map(c => ({ ...c, order: null })).sort((a, b) => a.id < b.id ? -1 : 1));
+  let a = 5381, b = 52711;
+  for (let i = 0; i < text.length; i++) { const n = text.charCodeAt(i); a = Math.imul(a, 33) ^ n; b = Math.imul(b, 31) + n | 0; }
+  return `${text.length}.${a >>> 0}.${b >>> 0}`;
+}
+function exportStatus() {
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem(EXPORTED)); } catch { /* illisible : comme si aucun export n'était noté */ }
+  const known = Number.isFinite(last?.at);
+  $('lastExport').textContent = known ? 'Dernier export : ' + new Date(last.at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : "Aucun export noté pour l'instant.";
+  $('exportDue').hidden = !known || last.sum === fingerprint();
+}
+$('openMenu').onclick = () => { $('menuMsg').textContent = ''; $('export').disabled = !cards.length; exportStatus(); $('menu').showModal(); };
 $('export').onclick = async () => {
-  const file = new File([JSON.stringify({ app: 'mes-cartes', version: 1, cards }, null, 1)], `mes-cartes-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
+  const now = new Date(), sum = fingerprint(), day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const file = new File([JSON.stringify({ app: 'mes-cartes', version: 1, cards }, null, 1)], `mes-cartes-${day}.json`, { type: 'application/json' });
+  const done = text => {
+    try { localStorage.setItem(EXPORTED, JSON.stringify({ at: now.getTime(), sum })); } catch { /* espace plein : la date ne sera pas notée */ }
+    exportStatus(); $('menuMsg').textContent = text;
+  };
+  $('menuMsg').textContent = '';
   if (navigator.maxTouchPoints && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file] }); return done("Export terminé. Vérifiez que le fichier est bien à l'endroit choisi."); }
+    catch (e) { if (e.name === 'AbortError') { $('menuMsg').textContent = "Export annulé : aucun fichier n'a été enregistré."; return; } }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  done('Fichier envoyé dans les téléchargements. Vérifiez qu\'il y est bien.');
 };
 $('import').onclick = () => $('importFile').click();
 $('importFile').onchange = async e => {
@@ -499,7 +522,8 @@ $('importFile').onchange = async e => {
     const incoming = JSON.parse(await f.text()).cards.map(clean).filter(Boolean);
     if (!incoming.length) throw 0;
     const all = new Map(cards.map(c => [c.id, c])); incoming.forEach(c => all.set(c.id, c));
-    $('menuMsg').textContent = save([...all.values()]) ? `Cartes importées : ${incoming.length}.` : "Import impossible : l'espace de stockage est plein.";
+    const ok = save([...all.values()]); $('export').disabled = !cards.length; exportStatus();
+    $('menuMsg').textContent = ok ? `Cartes importées : ${incoming.length}.` : "Import impossible : l'espace de stockage est plein.";
   } catch { $('menuMsg').textContent = "Ce fichier n'est pas une sauvegarde de Mes cartes."; }
 };
 

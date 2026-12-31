@@ -97,11 +97,14 @@
 <dialog id="menu" aria-labelledby="menuTitle">
   <div class="bar"><h2 id="menuTitle">Sauvegarde</h2><button data-close class="quiet">Fermer</button></div>
   <p>Vos cartes sont enregistrées uniquement sur cet appareil. Exportez-les de temps en temps pour ne pas les perdre.</p>
+  <p id="lastExport"></p>
+  <p id="exportDue" hidden>Des cartes ont changé depuis cet export. Pensez à en refaire un.</p>
   <button id="export" class="primary">Exporter mes cartes</button>
+  <p class="hint">Dans le menu qui s'ouvre, faites défiler et choisissez « Enregistrer dans Fichiers ».</p>
   <button id="import" class="secondary">Importer une sauvegarde</button>
   <input type="file" id="importFile" accept=".json,application/json" hidden>
   <p id="menuMsg" role="status"></p>
-  <p class="hint">Version 6</p>
+  <p class="hint">Version 7</p>
 </dialog>
 <script src="vendor/zxing.js"></script>
 <script src="app.js"></script>
