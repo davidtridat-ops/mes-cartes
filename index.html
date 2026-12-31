@@ -19,6 +19,7 @@
   <button id="openMenu" class="quiet">Sauvegarde</button>
 </header>
 <main>
+  <button id="update" class="primary" hidden>Nouvelle version prête : toucher pour l'afficher</button>
   <input id="search" type="search" placeholder="Rechercher une carte" aria-label="Rechercher une carte" hidden>
   <p id="install" class="hint" hidden>Pour installer l'app : touchez Partager, puis « Sur l'écran d'accueil ». Faites-le avant d'ajouter vos cartes, car l'app installée ne reprend pas celles créées dans Safari.</p>
   <div id="tabs" role="group" aria-label="Catégorie" hidden></div>
@@ -35,8 +36,10 @@
 <dialog id="view" aria-labelledby="viewName">
   <div class="bar"><button data-close class="quiet">Fermer</button><button id="edit" class="quiet">Modifier</button></div>
   <div id="viewCard">
-    <div class="top"><span id="viewLogo"></span><h2 id="viewName"></h2></div>
+    <div class="top"><span id="viewLogo"></span><h2 id="viewName"></h2><p id="viewDate"></p></div>
     <div id="codeBox"><div id="code"></div><p id="number"></p></div>
+    <dl id="seats"></dl>
+    <p id="viewVenue"></p>
     <p id="viewNote"></p>
   </div>
   <button id="savePlace" class="secondary">Enregistrer ce lieu</button>
@@ -49,11 +52,19 @@
     <div class="bar"><button type="button" data-close class="quiet">Annuler</button><h2 id="formTitle"></h2><button class="quiet strong">Enregistrer</button></div>
     <div class="row"><button type="button" id="scan" class="secondary">Scanner le code</button><button type="button" id="photo" class="secondary">Lire une photo</button></div>
     <input type="file" id="photoFile" accept="image/*" hidden>
-    <label>Nom du magasin<input id="fName" maxlength="60" autocomplete="off"></label>
+    <label><span id="nameLabel"></span><input id="fName" maxlength="60" autocomplete="off"></label>
     <label>Catégorie<select id="fCategory"></select></label>
     <label>Numéro ou contenu du code<input id="fCode" maxlength="1500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     <label>Type de code<select id="fFormat"></select></label>
     <div id="preview"></div>
+    <fieldset id="ticket"><legend>Billet (facultatif)</legend>
+      <div class="cols"><label>Date<input id="tDate" type="date"></label><label>Heure<input id="tTime" type="time"></label></div>
+      <label>Type d'admission<input id="tAdmission" maxlength="40" autocomplete="off"></label>
+      <div class="cols"><label>Section<input id="tSection" maxlength="10" autocomplete="off"></label><label>Rangée<input id="tRow" maxlength="10" autocomplete="off"></label><label>Siège<input id="tSeat" maxlength="10" autocomplete="off"></label></div>
+      <label>Lieu de l'évènement<input id="tVenue" maxlength="80" autocomplete="off"></label>
+      <div class="field">Photo de fond<div class="row"><span id="photoPreview"></span><button type="button" id="bg" class="secondary">Choisir une photo</button><button type="button" id="bgDel" class="quiet">Retirer</button></div></div>
+      <input type="file" id="bgFile" accept="image/*" hidden>
+    </fieldset>
     <fieldset><legend>Couleur</legend><div id="colors"></div></fieldset>
     <div class="field">Logo<div class="row"><span id="logoPreview"></span><button type="button" id="logo" class="secondary">Choisir une image</button><button type="button" id="logoDel" class="quiet">Retirer</button></div></div>
     <input type="file" id="logoFile" accept="image/*" hidden>

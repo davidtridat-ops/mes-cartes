@@ -40,6 +40,22 @@ body:has(dialog[open]){overflow:hidden}
 #code img.line{height:150px;object-fit:fill}#code img.square{max-width:280px}
 #number{margin:12px 0 0;font-size:20px;letter-spacing:.04em;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 #viewNote{margin:14px 0 0}#viewNote:empty{display:none}
+#viewDate{margin:0 0 0 auto;text-align:right;font-weight:600;white-space:pre-line;flex:none}#viewDate:empty,#viewVenue:empty,#seats:empty{display:none}
+#seats{display:flex;gap:8px;margin:16px 0 0}
+#seats div{flex:1 1 0;min-width:0;padding:8px 6px;border-radius:10px;background:#0002;text-align:center}
+#seats div.wide{flex:1.6 1 0}
+#seats dt{font-size:13px}#seats dd{margin:2px 0 0;font-size:20px;font-weight:700;overflow-wrap:anywhere}#seats .wide dd{font-size:16px}
+#viewVenue{margin:12px 0 0;font-weight:600;overflow-wrap:anywhere}
+.ticket{display:flex;flex-direction:column;min-height:min(68vh,580px);background-size:cover!important;background-position:center!important;-webkit-mask:radial-gradient(circle at 50% -14px,#0000 34px,#000 35px);mask:radial-gradient(circle at 50% -14px,#0000 34px,#000 35px)}
+.ticket .top{margin-top:18px;align-items:flex-start}.ticket #codeBox{margin-top:auto;align-self:center;width:100%}
+.ticket #codeBox:has(.square){width:184px;padding:4px 4px 10px}.ticket #codeBox:has(.square) #number{margin-top:0}.ticket #codeBox:has(.square) #number{font-size:14px}
+.ticket:has(#codeBox[hidden]) #seats{margin-top:auto}
+.photo #seats div{background:#0008}.photo h2,.photo p:not(#number){text-shadow:0 1px 4px #000}
+.cols{display:flex;gap:10px}.cols label{flex:1 1 0;min-width:0}
+#ticket{display:grid;gap:14px}#ticket[hidden]{display:none}#ticket legend{font-size:17px;font-weight:600;color:var(--ink);margin-bottom:10px}input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-width:0}
+#photoPreview{flex:none;width:52px;height:72px;border-radius:10px;background:var(--line) center/cover}
+.card small{display:block;font-size:15px;font-weight:400}
+#update{margin-bottom:8px}
 form{display:grid;gap:16px}form .bar{margin:0}
 label,.field,legend{font-size:15px;color:var(--soft);display:grid;gap:6px}
 label input,label select{font-size:17px;color:var(--ink)}

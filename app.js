@@ -4,6 +4,8 @@ const KEY = 'mes-cartes-v1';
 const COLORS = ['#1f5b43', '#174a7c', '#a92e22', '#d9791a', '#f2c230', '#6b3a78', '#c94f7c', '#23282b'];
 const FORMATS = { auto: 'Automatique', EAN13: 'EAN-13', EAN8: 'EAN-8', UPCA: 'UPC-A', Code128: 'Code 128', Code39: 'Code 39', ITF: 'ITF (2 parmi 5)', Codabar: 'Codabar', QRCode: 'QR code', DataMatrix: 'Data Matrix', Aztec: 'Aztec', PDF417: 'PDF417' };
 const CATEGORIES = { fidelite: 'Fidélité', membre: 'Membre', spectacle: 'Spectacle' };
+const TICKET = { date: 10, time: 5, admission: 40, section: 10, row: 10, seat: 10, venue: 80 }; // longueurs maximales
+const field = k => $('t' + k[0].toUpperCase() + k.slice(1));
 const NEAR = 200; // mètres
 const SQUARE = ['QRCode', 'DataMatrix', 'Aztec'];
 
@@ -16,7 +18,8 @@ try { cards = (JSON.parse(localStorage.getItem(KEY)) || []).map(clean).filter(Bo
 catch { readFailed = true; }
 
 function clean(c) {
-  if (!c || typeof c.name !== 'string' || typeof c.code !== 'string' || !c.name.trim() || !c.code) return null;
+  if (!c || typeof c.name !== 'string' || typeof c.code !== 'string' || !c.name.trim() || (!c.code && c.category !== 'spectacle')) return null;
+  const show = c.category === 'spectacle';
   return {
     id: typeof c.id === 'string' && c.id ? c.id : newId(),
     name: c.name.slice(0, 60), code: c.code.slice(0, 1500),
@@ -26,8 +29,16 @@ function clean(c) {
     note: typeof c.note === 'string' ? c.note.slice(0, 200) : '',
     // Les cartes créées avant les catégories vont dans Fidélité.
     category: Object.hasOwn(CATEGORIES, c.category) ? c.category : 'fidelite',
+    ticket: show ? cleanTicket(c.ticket) : null,
+    photo: show && typeof c.photo === 'string' && c.photo.length < 400000 && /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(c.photo) ? c.photo : '',
     places: (Array.isArray(c.places) ? c.places : []).filter(p => p && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && typeof p.lat === 'number' && typeof p.lng === 'number').slice(0, 20).map(p => ({ lat: p.lat, lng: p.lng }))
   };
+}
+function cleanTicket(t) {
+  const o = Object.fromEntries(Object.entries(TICKET).map(([k, n]) => [k, typeof t?.[k] === 'string' ? t[k].trim().slice(0, n) : '']));
+  if (!/^\d{4}-\d\d-\d\d$/.test(o.date)) o.date = '';
+  if (!/^\d\d:\d\d$/.test(o.time)) o.time = '';
+  return o;
 }
 function newId() { return Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); }
 function save(next) {
@@ -91,10 +102,20 @@ for (const [v, t] of [['', 'Toutes'], ...Object.entries(CATEGORIES)]) {
   b.onclick = () => { tab = v; render(); }; $('tabs').append(b);
   if (v) $('fCategory').add(new Option(t, v));
 }
+// Prochains spectacles d'abord, puis ceux sans date, puis les passés.
+function byDate(a, b) {
+  const n = new Date(), today = [n.getFullYear(), n.getMonth() + 1, n.getDate()].map(x => String(x).padStart(2, '0')).join('-');
+  const rank = c => !c.ticket?.date ? 1 : c.ticket.date >= today ? 0 : 2, when = c => (c.ticket?.date || '') + (c.ticket?.time || '');
+  return rank(a) - rank(b) || (rank(a) === 2 ? when(b).localeCompare(when(a)) : when(a).localeCompare(when(b)));
+}
+function day(date) {
+  const [y, m, d] = date.split('-').map(Number), x = new Date(y, m - 1, d);
+  return x.toLocaleDateString('fr', { day: 'numeric', month: 'short', ...(y !== new Date().getFullYear() && { year: 'numeric' }) });
+}
 function render() {
   const q = fold($('search').value.trim());
   const near = tab || q ? [] : nearby();
-  const shown = cards.filter(c => (!tab || c.category === tab) && !near.includes(c) && fold(c.name + ' ' + c.note).includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const shown = cards.filter(c => (!tab || c.category === tab) && !near.includes(c) && fold(c.name + ' ' + c.note).includes(q)).sort((a, b) => (tab === 'spectacle' && byDate(a, b)) || a.name.localeCompare(b.name, 'fr'));
   $('list').replaceChildren(...shown.map(item));
   $('nearList').replaceChildren(...near.map(item));
   $('near').hidden = !near.length; $('near').lastElementChild.hidden = !shown.length;
@@ -108,7 +129,10 @@ function render() {
 function item(c) {
   const li = document.createElement('li'), b = document.createElement('button'), l = document.createElement('span'), n = document.createElement('span');
   b.className = 'card'; b.style.background = c.color; b.style.color = ink(c.color);
-  fillLogo(l, c.name, c.logo); n.textContent = c.name; b.append(l, n); b.onclick = () => show(c); li.append(b); return li;
+  fillLogo(l, c.name, c.logo); n.textContent = c.name;
+  const info = c.ticket && [c.ticket.date && day(c.ticket.date), c.ticket.time, c.ticket.venue].filter(Boolean).join(' · ');
+  if (info) n.append(Object.assign(document.createElement('small'), { textContent: info }));
+  b.append(l, n); b.onclick = () => show(c); li.append(b); return li;
 }
 $('search').oninput = render;
 
@@ -155,11 +179,23 @@ let current = null, lock = null;
 async function keepAwake() { try { lock = await navigator.wakeLock.request('screen'); if (!$('view').open) lock.release(); } catch { /* non disponible */ } }
 async function show(c) {
   current = c;
-  $('viewCard').style.background = c.color; $('viewCard').style.color = ink(c.color);
+  const v = $('viewCard'), t = c.ticket;
+  v.className = (t ? 'ticket' : '') + (c.photo ? ' photo' : '');
+  v.style.background = c.photo ? `linear-gradient(#0009,#0003 30%,#0003 55%,#000b),url("${c.photo}")` : c.color;
+  v.style.color = c.photo ? '#fff' : ink(c.color);
+  $('viewDate').textContent = t ? [t.date && day(t.date), t.time].filter(Boolean).join('\n') : '';
+  $('viewVenue').textContent = t?.venue || '';
+  $('seats').replaceChildren(...(t ? [['Admission', t.admission], ['Section', t.section], ['Rangée', t.row], ['Siège', t.seat]] : []).filter(x => x[1]).map(([k, val]) => {
+    const d = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+    if (k === 'Admission') d.className = 'wide';
+    dt.textContent = k; dd.textContent = val; d.append(dt, dd); return d;
+  }));
+  $('codeBox').hidden = !c.code;
   $('viewName').textContent = c.name; $('number').textContent = c.code; $('viewNote').textContent = c.note; $('placeMsg').textContent = '';
   fillLogo($('viewLogo'), c.name, c.logo); $('code').replaceChildren();
   if (!$('view').open) $('view').showModal();
   keepAwake();
+  if (!c.code) return;
   try { const img = await codeImage(c.code, c.format); if (current === c) $('code').replaceChildren(img); }
   catch { if (current === c) $('code').textContent = 'Le code ne peut pas être affiché. Donnez ce numéro en caisse :'; }
 }
@@ -171,7 +207,7 @@ document.addEventListener('visibilitychange', () => {
 $('edit').onclick = () => { const c = current; $('view').close(); openForm(c); };
 
 /* ---------- Formulaire ---------- */
-let editing = null, places = [], color = COLORS[0], logo = '', previewRun = 0;
+let editing = null, places = [], photo = '', color = COLORS[0], logo = '', previewRun = 0;
 for (const [v, t] of Object.entries(FORMATS)) $('fFormat').add(new Option(t, v));
 const custom = Object.assign(document.createElement('input'), { type: 'color' });
 custom.setAttribute('aria-label', 'Autre couleur');
@@ -186,6 +222,26 @@ function setColor(c) {
   custom.setAttribute('aria-pressed', !COLORS.includes(c));
 }
 function setLogo(v) { logo = v; fillLogo($('logoPreview'), $('fName').value, v); $('logoDel').hidden = !v; }
+function setPhoto(v) { photo = v; $('photoPreview').style.backgroundImage = v ? `url("${v}")` : ''; $('bgDel').hidden = !v; }
+function showTicket() {
+  const on = $('fCategory').value === 'spectacle';
+  $('ticket').hidden = !on; $('nameLabel').textContent = on ? "Nom de l'évènement" : 'Nom du magasin';
+}
+$('fCategory').onchange = showTicket;
+$('bg').onclick = () => $('bgFile').click();
+$('bgDel').onclick = () => setPhoto('');
+$('bgFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    // Réduite à 120 Ko environ, pour garder de la place aux autres cartes.
+    let v;
+    for (const size of [1000, 700, 450]) {
+      const c = await toCanvas(f, size);
+      for (const q of [.8, .7, .6, .5]) { v = c.toDataURL('image/jpeg', q); if (v.length <= 160000) return setPhoto(v); }
+    }
+    setPhoto(v);
+  } catch { $('formError').textContent = "Cette photo n'a pas pu être ouverte."; }
+};
 function setPlaces(v) {
   places = v; $('placesRow').hidden = !v.length;
   $('placesCount').textContent = v.length > 1 ? v.length + ' lieux enregistrés' : '1 lieu enregistré';
@@ -197,6 +253,8 @@ function openForm(c) {
   $('fName').value = c?.name || ''; $('fCode').value = c?.code || ''; $('fFormat').value = c?.format || 'auto'; $('fNote').value = c?.note || '';
   setColor(c?.color || COLORS[cards.length % COLORS.length]); setLogo(c?.logo || '');
   $('fCategory').value = c?.category || tab || 'fidelite'; setPlaces(c?.places || []);
+  for (const k in TICKET) field(k).value = c?.ticket?.[k] || '';
+  setPhoto(c?.photo || ''); showTicket();
   $('formError').textContent = ''; $('del').hidden = !c; resetDelete();
   $('form').showModal(); $('form').scrollTop = 0; preview();
 }
@@ -214,11 +272,13 @@ $('form').querySelector('form').onsubmit = async e => {
   e.preventDefault();
   const name = $('fName').value.trim(), { code, format } = chosen(), err = $('formError');
   const fail = (m, el) => { err.textContent = m; el?.focus(); err.scrollIntoView({ block: 'center' }); };
-  if (!name) return fail('Indiquez le nom du magasin.', $('fName'));
-  if (!code) return fail('Scannez le code ou saisissez son numéro.', $('fCode'));
-  try { await codeImage(code, format); } catch { return fail('Ce numéro ne correspond pas au type de code choisi.', $('fFormat')); }
+  const category = $('fCategory').value, isTicket = category === 'spectacle';
+  if (!name) return fail(isTicket ? "Indiquez le nom de l'évènement." : 'Indiquez le nom du magasin.', $('fName'));
+  if (!code && !isTicket) return fail('Scannez le code ou saisissez son numéro.', $('fCode'));
+  try { if (code) await codeImage(code, format); } catch { return fail('Ce numéro ne correspond pas au type de code choisi.', $('fFormat')); }
   if (!$('form').open) return;
-  const card = { id: editing?.id || newId(), name, code, format, color, logo, note: $('fNote').value.trim(), category: $('fCategory').value, places };
+  const card = { id: editing?.id || newId(), name, code, format, color, logo, note: $('fNote').value.trim(), category, places,
+    ticket: isTicket ? cleanTicket(Object.fromEntries(Object.keys(TICKET).map(k => [k, field(k).value]))) : null, photo: isTicket ? photo : '' };
   if (!save([...cards.filter(c => c.id !== card.id), card])) return fail("La carte n'a pas pu être enregistrée : l'espace de stockage est plein ou bloqué.");
   navigator.storage?.persist?.().catch(() => {});
   $('form').close(); show(card);
@@ -314,4 +374,10 @@ document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.close
 $('install').hidden = !(/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone);
 render(); refreshNearby();
 if (readFailed) { $('noResult').hidden = false; $('noResult').textContent = "Vos cartes enregistrées n'ont pas pu être lues. Importez votre dernière sauvegarde."; }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// iOS garde l'app ouverte en arrière-plan : on cherche une mise à jour à chaque retour, et on propose de l'afficher.
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  sw.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+  sw.addEventListener('controllerchange', () => { $('update').hidden = !had; });
+  $('update').onclick = () => location.reload();
+}
