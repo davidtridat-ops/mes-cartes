@@ -16,11 +16,17 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .danger{color:var(--bad);width:100%}.error{color:var(--bad);margin:0}.error:empty{display:none}
 .hint{color:var(--soft);font-size:15px}
 input:not([type=color]),select{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
-#list{list-style:none;margin:14px 0;padding:0;display:grid;gap:10px}
+.list{list-style:none;margin:14px 0;padding:0;display:grid;gap:10px}
 .card{width:100%;min-height:84px;display:flex;align-items:center;gap:14px;text-align:left;border-radius:16px;padding:14px 16px;font-size:20px;font-weight:600}
 .card>span:last-child{overflow-wrap:anywhere;min-width:0}
 .logo{flex:none;width:52px;height:52px;border-radius:12px;display:grid;place-items:center;background:#fff;color:#1b211c;font-size:22px;font-weight:700;overflow:hidden}
 .logo img{width:100%;height:100%;object-fit:contain}
+#tabs{display:flex;gap:4px;margin-top:12px;padding:4px;border-radius:14px;background:var(--line)}
+#tabs button{flex:1 1 auto;padding:8px 4px;font-size:15px;border-radius:11px}
+#tabs [aria-pressed=true]{background:var(--panel);font-weight:600}
+#near h2{font-size:17px;margin-top:18px}
+#savePlace{width:100%;margin-top:16px}#placeMsg:empty{display:none}
+#placesRow{justify-content:space-between;color:var(--soft);font-size:15px}
 #empty{text-align:center;padding:18vh 20px 0}#empty p{color:var(--soft)}
 footer{position:fixed;inset:auto 0 0;padding:12px 16px calc(env(safe-area-inset-bottom) + 14px);background:var(--bg);border-top:1px solid var(--line)}
 footer button{display:block;max-width:528px;margin:auto}
@@ -37,7 +43,7 @@ body:has(dialog[open]){overflow:hidden}
 form{display:grid;gap:16px}form .bar{margin:0}
 label,.field,legend{font-size:15px;color:var(--soft);display:grid;gap:6px}
 label input,label select{font-size:17px;color:var(--ink)}
-.row{display:flex;gap:10px;align-items:center}form>.row button{flex:1}
+.row{display:flex;gap:10px;align-items:center}form>.row .secondary{flex:1}
 fieldset{border:0;margin:0;padding:0}#colors{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 #colors button,#colors input{width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;border:3px solid var(--bg)}
 #colors input{appearance:none;-webkit-appearance:none;overflow:hidden;background:conic-gradient(#d33,#dc3,#3a5,#29c,#73b,#d33);cursor:pointer}

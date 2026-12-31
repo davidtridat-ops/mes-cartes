@@ -3,6 +3,8 @@ const $ = id => document.getElementById(id);
 const KEY = 'mes-cartes-v1';
 const COLORS = ['#1f5b43', '#174a7c', '#a92e22', '#d9791a', '#f2c230', '#6b3a78', '#c94f7c', '#23282b'];
 const FORMATS = { auto: 'Automatique', EAN13: 'EAN-13', EAN8: 'EAN-8', UPCA: 'UPC-A', Code128: 'Code 128', Code39: 'Code 39', ITF: 'ITF (2 parmi 5)', Codabar: 'Codabar', QRCode: 'QR code', DataMatrix: 'Data Matrix', Aztec: 'Aztec', PDF417: 'PDF417' };
+const CATEGORIES = { fidelite: 'Fidélité', membre: 'Membre', spectacle: 'Spectacle' };
+const NEAR = 200; // mètres
 const SQUARE = ['QRCode', 'DataMatrix', 'Aztec'];
 
 ZXingWASM.prepareZXingModule({ overrides: { locateFile: (p, prefix) => p.endsWith('.wasm') ? new URL('vendor/' + p, document.baseURI).href : prefix + p } });
@@ -21,7 +23,10 @@ function clean(c) {
     format: c.format !== 'auto' && Object.hasOwn(FORMATS, c.format) ? c.format : guess(c.code),
     color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : COLORS[0],
     logo: /^data:image\/(png|jpeg);base64,[a-z0-9+/=]+$/i.test(c.logo) ? c.logo : '',
-    note: typeof c.note === 'string' ? c.note.slice(0, 200) : ''
+    note: typeof c.note === 'string' ? c.note.slice(0, 200) : '',
+    // Les cartes créées avant les catégories vont dans Fidélité.
+    category: Object.hasOwn(CATEGORIES, c.category) ? c.category : 'fidelite',
+    places: (Array.isArray(c.places) ? c.places : []).filter(p => p && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && typeof p.lat === 'number' && typeof p.lng === 'number').slice(0, 20).map(p => ({ lat: p.lat, lng: p.lng }))
   };
 }
 function newId() { return Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); }
@@ -80,19 +85,70 @@ function fillLogo(el, name, logo) {
   else el.textContent = ([...name.trim()][0] || '?').toUpperCase();
 }
 const fold = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+let tab = '';
+for (const [v, t] of [['', 'Toutes'], ...Object.entries(CATEGORIES)]) {
+  const b = document.createElement('button'); b.textContent = t; b.dataset.tab = v;
+  b.onclick = () => { tab = v; render(); }; $('tabs').append(b);
+  if (v) $('fCategory').add(new Option(t, v));
+}
 function render() {
   const q = fold($('search').value.trim());
-  const shown = cards.filter(c => fold(c.name + ' ' + c.note).includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  $('list').replaceChildren(...shown.map(c => {
-    const li = document.createElement('li'), b = document.createElement('button'), l = document.createElement('span'), n = document.createElement('span');
-    b.className = 'card'; b.style.background = c.color; b.style.color = ink(c.color);
-    fillLogo(l, c.name, c.logo); n.textContent = c.name; b.append(l, n); b.onclick = () => show(c); li.append(b); return li;
-  }));
+  const near = tab || q ? [] : nearby();
+  const shown = cards.filter(c => (!tab || c.category === tab) && !near.includes(c) && fold(c.name + ' ' + c.note).includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  $('list').replaceChildren(...shown.map(item));
+  $('nearList').replaceChildren(...near.map(item));
+  $('near').hidden = !near.length; $('near').lastElementChild.hidden = !shown.length;
+  $('tabs').hidden = !cards.length;
+  for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.tab === tab);
   $('empty').hidden = cards.length > 0;
   $('search').hidden = cards.length < 5 && !q;
-  $('noResult').hidden = !cards.length || shown.length > 0;
+  $('noResult').hidden = !cards.length || shown.length + near.length > 0;
+  $('noResult').textContent = q ? 'Aucune carte ne correspond à cette recherche.' : 'Aucune carte dans cette catégorie.';
+}
+function item(c) {
+  const li = document.createElement('li'), b = document.createElement('button'), l = document.createElement('span'), n = document.createElement('span');
+  b.className = 'card'; b.style.background = c.color; b.style.color = ink(c.color);
+  fillLogo(l, c.name, c.logo); n.textContent = c.name; b.append(l, n); b.onclick = () => show(c); li.append(b); return li;
 }
 $('search').oninput = render;
+
+/* ---------- Lieux ---------- */
+let here = null;
+function distance(a, b) {
+  const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2;
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(x)));
+}
+function nearby() {
+  if (!here) return [];
+  const d = c => Math.min(...c.places.map(p => distance(p, here)));
+  return cards.filter(c => d(c) <= NEAR + Math.min(here.accuracy, 100)).sort((a, b) => d(a) - d(b));
+}
+const locate = maximumAge => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(
+  p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }), no, { enableHighAccuracy: true, timeout: 15000, maximumAge }));
+// La position n'est demandée que si au moins un lieu est enregistré.
+async function refreshNearby() {
+  if (!cards.some(c => c.places.length)) return;
+  try { const p = await locate(60000); here = p.accuracy <= 1000 ? p : null; } catch { here = null; }
+  render();
+}
+$('savePlace').onclick = async () => {
+  const id = current.id, msg = $('placeMsg'), say = t => { if (current?.id === id) msg.textContent = t; };
+  $('savePlace').disabled = true; say('Recherche de votre position…');
+  try {
+    const p = await locate(0), card = cards.find(c => c.id === id);
+    if (!card) return;
+    if (p.accuracy > 150) return say("La position est trop imprécise. Réessayez près de l'entrée, et vérifiez que « Position exacte » est activée dans les réglages de l'iPhone.");
+    here = p;
+    if (card.places.some(q => distance(p, q) < 100)) { render(); return say('Ce lieu est déjà enregistré pour cette carte.'); }
+    if (card.places.length >= 20) return say('Cette carte a déjà 20 lieux, le maximum.');
+    const next = { ...card, places: [...card.places, { lat: p.lat, lng: p.lng }] };
+    if (!save(cards.map(c => c.id === id ? next : c))) return say("Le lieu n'a pas pu être enregistré : l'espace de stockage est plein.");
+    if (current?.id === id) current = next;
+    say("Lieu enregistré. La carte s'affichera en premier quand vous ouvrirez l'app ici.");
+  } catch (e) {
+    say(e.code === 1 ? "L'accès à votre position est refusé. Autorisez-le dans les réglages de l'iPhone." : "Votre position n'a pas pu être trouvée. Réessayez dans un instant.");
+  } finally { $('savePlace').disabled = false; }
+};
 
 /* ---------- Affichage d'une carte ---------- */
 let current = null, lock = null;
@@ -100,22 +156,22 @@ async function keepAwake() { try { lock = await navigator.wakeLock.request('scre
 async function show(c) {
   current = c;
   $('viewCard').style.background = c.color; $('viewCard').style.color = ink(c.color);
-  $('viewName').textContent = c.name; $('number').textContent = c.code; $('viewNote').textContent = c.note;
+  $('viewName').textContent = c.name; $('number').textContent = c.code; $('viewNote').textContent = c.note; $('placeMsg').textContent = '';
   fillLogo($('viewLogo'), c.name, c.logo); $('code').replaceChildren();
   if (!$('view').open) $('view').showModal();
   keepAwake();
   try { const img = await codeImage(c.code, c.format); if (current === c) $('code').replaceChildren(img); }
   catch { if (current === c) $('code').textContent = 'Le code ne peut pas être affiché. Donnez ce numéro en caisse :'; }
 }
-$('view').addEventListener('close', () => { current = null; lock?.release(); lock = null; });
+$('view').addEventListener('close', () => { if ($('view').open) return; current = null; lock?.release(); lock = null; });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if ($('scanner').open) $('scanner').close(); }
-  else if ($('view').open) keepAwake();
+  else { if ($('view').open) keepAwake(); refreshNearby(); }
 });
 $('edit').onclick = () => { const c = current; $('view').close(); openForm(c); };
 
 /* ---------- Formulaire ---------- */
-let editing = null, color = COLORS[0], logo = '', previewRun = 0;
+let editing = null, places = [], color = COLORS[0], logo = '', previewRun = 0;
 for (const [v, t] of Object.entries(FORMATS)) $('fFormat').add(new Option(t, v));
 const custom = Object.assign(document.createElement('input'), { type: 'color' });
 custom.setAttribute('aria-label', 'Autre couleur');
@@ -130,11 +186,17 @@ function setColor(c) {
   custom.setAttribute('aria-pressed', !COLORS.includes(c));
 }
 function setLogo(v) { logo = v; fillLogo($('logoPreview'), $('fName').value, v); $('logoDel').hidden = !v; }
+function setPlaces(v) {
+  places = v; $('placesRow').hidden = !v.length;
+  $('placesCount').textContent = v.length > 1 ? v.length + ' lieux enregistrés' : '1 lieu enregistré';
+}
+$('placesDel').onclick = () => setPlaces([]);
 function resetDelete() { $('del').textContent = 'Supprimer la carte'; delete $('del').dataset.sure; }
 function openForm(c) {
   editing = c; $('formTitle').textContent = c ? 'Modifier' : 'Nouvelle carte';
   $('fName').value = c?.name || ''; $('fCode').value = c?.code || ''; $('fFormat').value = c?.format || 'auto'; $('fNote').value = c?.note || '';
   setColor(c?.color || COLORS[cards.length % COLORS.length]); setLogo(c?.logo || '');
+  $('fCategory').value = c?.category || tab || 'fidelite'; setPlaces(c?.places || []);
   $('formError').textContent = ''; $('del').hidden = !c; resetDelete();
   $('form').showModal(); $('form').scrollTop = 0; preview();
 }
@@ -156,7 +218,7 @@ $('form').querySelector('form').onsubmit = async e => {
   if (!code) return fail('Scannez le code ou saisissez son numéro.', $('fCode'));
   try { await codeImage(code, format); } catch { return fail('Ce numéro ne correspond pas au type de code choisi.', $('fFormat')); }
   if (!$('form').open) return;
-  const card = { id: editing?.id || newId(), name, code, format, color, logo, note: $('fNote').value.trim() };
+  const card = { id: editing?.id || newId(), name, code, format, color, logo, note: $('fNote').value.trim(), category: $('fCategory').value, places };
   if (!save([...cards.filter(c => c.id !== card.id), card])) return fail("La carte n'a pas pu être enregistrée : l'espace de stockage est plein ou bloqué.");
   navigator.storage?.persist?.().catch(() => {});
   $('form').close(); show(card);
@@ -250,6 +312,6 @@ $('importFile').onchange = async e => {
 /* ---------- Démarrage ---------- */
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 $('install').hidden = !(/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone);
-render();
+render(); refreshNearby();
 if (readFailed) { $('noResult').hidden = false; $('noResult').textContent = "Vos cartes enregistrées n'ont pas pu être lues. Importez votre dernière sauvegarde."; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

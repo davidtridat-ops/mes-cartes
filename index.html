@@ -21,12 +21,14 @@
 <main>
   <input id="search" type="search" placeholder="Rechercher une carte" aria-label="Rechercher une carte" hidden>
   <p id="install" class="hint" hidden>Pour installer l'app : touchez Partager, puis « Sur l'écran d'accueil ». Faites-le avant d'ajouter vos cartes, car l'app installée ne reprend pas celles créées dans Safari.</p>
-  <ul id="list"></ul>
+  <div id="tabs" role="group" aria-label="Catégorie" hidden></div>
+  <section id="near" aria-labelledby="nearTitle" hidden><h2 id="nearTitle">À proximité</h2><ul id="nearList" class="list"></ul><h2>Autres cartes</h2></section>
+  <ul id="list" class="list"></ul>
   <div id="empty" hidden>
     <h2>Aucune carte pour l'instant</h2>
     <p>Scannez le code d'une carte de fidélité, ou saisissez son numéro.</p>
   </div>
-  <p id="noResult" class="hint" hidden>Aucune carte ne correspond à cette recherche.</p>
+  <p id="noResult" class="hint" hidden></p>
 </main>
 <footer><button id="add" class="primary">Ajouter une carte</button></footer>
 
@@ -37,6 +39,8 @@
     <div id="codeBox"><div id="code"></div><p id="number"></p></div>
     <p id="viewNote"></p>
   </div>
+  <button id="savePlace" class="secondary">Enregistrer ce lieu</button>
+  <p id="placeMsg" class="hint" role="status"></p>
   <p class="hint">Si le code est difficile à lire en caisse, augmentez la luminosité de l'écran.</p>
 </dialog>
 
@@ -46,6 +50,7 @@
     <div class="row"><button type="button" id="scan" class="secondary">Scanner le code</button><button type="button" id="photo" class="secondary">Lire une photo</button></div>
     <input type="file" id="photoFile" accept="image/*" hidden>
     <label>Nom du magasin<input id="fName" maxlength="60" autocomplete="off"></label>
+    <label>Catégorie<select id="fCategory"></select></label>
     <label>Numéro ou contenu du code<input id="fCode" maxlength="1500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     <label>Type de code<select id="fFormat"></select></label>
     <div id="preview"></div>
@@ -53,6 +58,7 @@
     <div class="field">Logo<div class="row"><span id="logoPreview"></span><button type="button" id="logo" class="secondary">Choisir une image</button><button type="button" id="logoDel" class="quiet">Retirer</button></div></div>
     <input type="file" id="logoFile" accept="image/*" hidden>
     <label>Note (facultatif)<input id="fNote" maxlength="200" autocomplete="off"></label>
+    <div id="placesRow" class="row"><span id="placesCount"></span><button type="button" id="placesDel" class="quiet">Effacer les lieux</button></div>
     <p id="formError" class="error" role="alert"></p>
     <button type="button" id="del" class="danger">Supprimer la carte</button>
   </form>
